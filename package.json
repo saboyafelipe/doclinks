@@ -1,0 +1,13 @@
+{
+  "name": "doclinks",
+  "version": "0.1.0",
+  "description": "Find broken relative links and heading anchors in the Markdown files of a repository",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
