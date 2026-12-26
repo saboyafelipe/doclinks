@@ -124,13 +124,13 @@ checkProblems('anchors of the same file', [
   ['# One Two\n\n[a](#one-two) [b](#One-Two) [c](#) [d](#top) [e](README.md#one-two)', []],
   ['# Café\n\n[a](#caf%C3%A9) [b](#café) [c](#user-content-café)', []],
   ['<a name="Mark"></a>\n\n[a](#mark)', []],
-  ['# One\n\n[a](#two)\n[b](README.md#three)', ['3: anchor not found: #two', '4: anchor not found: #three']],
+  ['# One\n\n[a](#two)\n[b](README.md#three)', ['3: anchor not found: #two', '4: anchor not found: README.md#three']],
   ['[a](README.md?plain=1#L10)', []],
 ]);
 
 checkProblems('what this check leaves alone', [
   ['[a](https://x.y/z) [b](mailto:a@b.c) [c](//x.y/z) <https://x.y> ![d](data:image/png;base64,AA)', []],
-  ['[a](docs/Guide.md#not-checked-yet) [b](docs/Guide.md?raw=true)', []],
+  ['[a](logo.png#x) [b](docs/Guide.md?raw=true) [c](docs/Guide.md?plain=1#L3)', []],
   ['[a](../../issues) [b](../../actions/workflows/ci.yml/badge.svg)', []],
   ['[a](../doclinks-nope.md)', ['1: file not found: ../doclinks-nope.md']],
 ]);
@@ -148,7 +148,7 @@ test('the command prints file:line: reason and sets the exit code', () => {
     stdout: 'bad.md:3: anchor not found: #b\nbad.md:4: file not found: nope.md\n',
     stderr: '',
   });
-  for (const args of [[], ['good.md', 'bad.md'], ['--nope'], ['missing.md'], ['docs']]) {
+  for (const args of [['good.md', 'bad.md'], ['--nope'], ['missing.md']]) {
     const { status, stdout, stderr } = run(...args);
     assert.equal(status, 2, args.join(' '));
     assert.equal(stdout, '');
