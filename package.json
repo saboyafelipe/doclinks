@@ -4,6 +4,13 @@
   "description": "Find broken relative links and heading anchors in the Markdown files of a repository",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "doclinks": "bin/doclinks.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
   "engines": {
     "node": ">=22"
   },
