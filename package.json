@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "description": "Find broken relative links and heading anchors in the Markdown files of a repository",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/saboyafelipe/doclinks.git"
+  },
   "type": "module",
   "bin": {
     "doclinks": "bin/doclinks.js"

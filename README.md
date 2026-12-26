@@ -24,9 +24,11 @@ Each line is the file, the line number of the link, and what is wrong with it. W
 
 You need [Node.js](https://nodejs.org) 22 or later, and git if the folder you check is a git repository. doclinks has no other dependencies.
 
-It is not on npm yet, so install it from a clone of this repository. In the folder of the clone, run:
+It is not on npm yet, so install it from a clone of this repository:
 
 ```sh
+git clone https://github.com/saboyafelipe/doclinks.git
+cd doclinks
 npm install --global .
 ```
 
@@ -71,7 +73,7 @@ Links to the anchors that GitHub creates for footnotes, such as `#fn-1`, are rep
 
 ## Use in CI
 
-doclinks exits with 1 when it finds a broken link, which makes the step fail. This GitHub Actions workflow checks every push and pull request. Replace `OWNER` with the GitHub account that hosts doclinks:
+doclinks exits with 1 when it finds a broken link, which makes the step fail. This GitHub Actions workflow checks every push and pull request:
 
 ```yaml
 name: Links
@@ -86,7 +88,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npx --yes github:OWNER/doclinks
+      - run: npx --yes github:saboyafelipe/doclinks
 ```
 
 ## Development
