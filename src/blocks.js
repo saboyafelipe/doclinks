@@ -6,7 +6,10 @@ const ATX_HEADING = /^#{1,6}(?=[ \t]|$)/;
 const SETEXT_UNDERLINE = /^(=+|-+)[ \t]*$/;
 const THEMATIC_BREAK = /^([-*_])[ \t]*(\1[ \t]*){2,}$/;
 const LIST_MARKER = /^([-+*]|\d{1,9}[.)])(?=[ \t]|$)/;
-const DEFINITION = /^\[((?:[^\[\]\\]|\\.)+)\]:[ \t]*\S/;
+const FOOTNOTE = /^\[\^[^\]\s]+\]:/;
+const DEFINITION =
+  /^\[(?!\^)((?:[^\[\]\\]|\\.)*[^\s\[\]\\](?:[^\[\]\\]|\\.)*)\]:\s*(<(?:[^<>\n\\]|\\.)*>|[^\s<]\S*)(?:[ \t]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*$/;
+const DEFINITION_LABEL = /^\[(?!\^)(?:[^\[\]\\]|\\.)+\]:[ \t]*$/;
 
 const HTML_BLOCK_TAGS =
   'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|' +
@@ -35,13 +38,14 @@ export function normalizeLabel(label) {
 
 /**
  * Returns the blocks in document order, each as `{ type, line, text }`, and the
- * labels of the link reference definitions. `type` is `heading`, `html` or
- * `text`; `line` is the 1-based line where the block starts.
+ * link reference definitions, a map from label to `{ destination, line }` with the
+ * destination as it was written. `type` is `heading`, `html` or `text`; `line` is
+ * the 1-based line where the block starts.
  */
 export function parseBlocks(markdown) {
   const lines = markdown.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
   const blocks = [];
-  const definitions = new Set();
+  const definitions = new Map();
   let containers = [];
   let leaf = null;
 
@@ -50,6 +54,21 @@ export function parseBlocks(markdown) {
       blocks.push({ type: leaf.type, line: leaf.line, text: leaf.lines.join('\n') });
     }
     leaf = null;
+  };
+
+  const define = (text, line) => {
+    const match = DEFINITION.exec(text);
+    if (!match) return false;
+    const label = normalizeLabel(match[1]);
+    if (!definitions.has(label)) definitions.set(label, { destination: match[2], line });
+    return true;
+  };
+
+  const continueText = (text) => {
+    // A definition can have its destination on the line after the label.
+    const isLabel = leaf.lines.length === 1 && DEFINITION_LABEL.test(leaf.lines[0]);
+    if (isLabel && define(`${leaf.lines[0]}\n${text}`, leaf.line)) leaf = null;
+    else leaf.lines.push(text);
   };
 
   for (let index = frontMatterLength(lines); index < lines.length; index++) {
@@ -90,6 +109,13 @@ export function parseBlocks(markdown) {
         containers.push(quote);
         continue;
       }
+      const footnote = FOOTNOTE.exec(cursor.rest)?.[0];
+      if (footnote) {
+        leaveUnmatched();
+        cursor.takeMarker(footnote);
+        containers.push({ type: 'item', width: 4 });
+        continue;
+      }
       const marker = LIST_MARKER.exec(cursor.rest)?.[1];
       if (!marker || THEMATIC_BREAK.test(cursor.rest)) break;
       if (leaf && allMatched && !opened) {
@@ -108,7 +134,7 @@ export function parseBlocks(markdown) {
       continue;
     }
     if (indent >= 4) {
-      if (leaf) leaf.lines.push(rest);
+      if (leaf) continueText(rest);
       else if (!opened) containers = containers.slice(0, matched);
       continue;
     }
@@ -140,13 +166,11 @@ export function parseBlocks(markdown) {
     }
 
     if (leaf) {
-      leaf.lines.push(rest);
+      continueText(rest);
       continue;
     }
     leaveUnmatched();
-    const definition = DEFINITION.exec(rest);
-    if (definition) definitions.add(normalizeLabel(definition[1]));
-    else leaf = { type: 'text', line, lines: [rest] };
+    if (!define(rest, line)) leaf = { type: 'text', line, lines: [rest] };
   }
   closeLeaf();
   return { blocks, definitions };

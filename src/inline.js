@@ -1,4 +1,4 @@
-// Reads the inline content of a block: its plain text and its HTML tags.
+// Reads the inline content of a block: its plain text, its links and its HTML tags.
 
 import { decodeEntity } from './entities.js';
 import { normalizeLabel } from './blocks.js';
@@ -9,8 +9,9 @@ const COMMENT = /<!--[\s\S]*?-->/y;
 const TAG = /<\/?[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>/iy;
 const ENTITY = /&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]*);/iy;
 const LINK_TARGET =
-  /\(\s*(?:<(?:[^<>\n\\]|\\.)*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?\s*\)/y;
+  /\(\s*(<(?:[^<>\n\\]|\\.)*>|(?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))*)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?\s*\)/y;
 const LINK_LABEL = /\[((?:[^\[\]\\]|\\.)*)\]/y;
+const ATTRIBUTE = /\s([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 const PUNCTUATION = /[\p{P}\p{S}]/u;
 
 function matchAt(pattern, text, index) {
@@ -30,7 +31,10 @@ function codeSpanAt(text, index) {
   return { ticks, content, end: match.index + ticks.length };
 }
 
-/** Returns the link or image whose `[` is at `index`, or null. */
+/**
+ * Returns the link or image whose `[` is at `index`, or null. It has the
+ * `destination` as it was written, or the `definition` that holds it.
+ */
 function linkAt(text, index, definitions) {
   let depth = 0;
   let close = index;
@@ -47,17 +51,15 @@ function linkAt(text, index, definitions) {
 
   const content = text.slice(index + 1, close);
   const target = matchAt(LINK_TARGET, text, close + 1);
-  if (target) return { content, end: close + 1 + target[0].length };
+  if (target) return { content, destination: target[1], end: close + 1 + target[0].length };
   const label = matchAt(LINK_LABEL, text, close + 1);
-  if (label && definitions.has(normalizeLabel(label[1] || content))) {
-    return { content, end: close + 1 + label[0].length };
-  }
-  if (!label && definitions.has(normalizeLabel(content))) return { content, end: close + 1 };
-  return null;
+  const definition = definitions.get(normalizeLabel(label?.[1] || content));
+  if (!definition) return null;
+  return { content, definition, end: close + 1 + (label?.[0].length ?? 0) };
 }
 
 /** Returns the text a reader sees, without markup, images or HTML tags. */
-export function plainText(text, definitions = new Set()) {
+export function plainText(text, definitions = new Map()) {
   const parts = [];
   let index = 0;
   while (index < text.length) {
@@ -154,4 +156,88 @@ export function htmlTags({ type, text }) {
     index += match ? match[0].length : 1;
   }
   return tags;
+}
+
+/** Returns the attributes of an HTML tag that have a value. */
+export function attributes(tag) {
+  return Array.from(tag.matchAll(ATTRIBUTE), ([, name, double, single, bare]) => ({
+    name: name.toLowerCase(),
+    value: double ?? single ?? bare,
+  }));
+}
+
+/** Decodes the entities and, in Markdown, the backslash escapes of a link destination. */
+function decodeDestination(raw, isMarkdown) {
+  const text = isMarkdown && raw.startsWith('<') ? raw.slice(1, -1) : raw;
+  return text.replace(/\\([!-/:-@[-`{-~])|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]*);/gi, (match, escaped) => {
+    if (match.startsWith('&')) return decodeEntity(match);
+    return isMarkdown ? escaped : match;
+  });
+}
+
+// The HTML attributes with a link that GitHub keeps when it shows a document.
+function tagDestinations(tag) {
+  const element = /^<([a-z][a-z0-9-]*)/i.exec(tag)?.[1].toLowerCase();
+  return attributes(tag).flatMap(({ name, value }) => {
+    if ((element === 'a' && name === 'href') || (element === 'img' && name === 'src')) return [value.trim()];
+    if ((element === 'img' || element === 'source') && name === 'srcset') {
+      // Each candidate is a URL and an optional size: "a.png 1x, b.png 2x".
+      return Array.from(value.matchAll(/[\s,]*(\S*[^\s,])(?:\s[^,]*)?/g), (match) => match[1]);
+    }
+    return [];
+  });
+}
+
+/**
+ * Returns the links and images of a block as `{ destination, line }`, in Markdown
+ * and in HTML. A reference link has the line of its definition, where the
+ * destination is written.
+ */
+export function collectLinks({ type, line, text }, definitions = new Map()) {
+  return linksIn(text, line, type === 'html', definitions).map(({ destination, line }) => ({ destination, line }));
+}
+
+function linksIn(text, firstLine, isHtml, definitions) {
+  const links = [];
+  let line = firstLine;
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    let end = index + 1;
+    let match;
+    if (!isHtml && char === '\\') {
+      end = index + (matchAt(ESCAPE, text, index) ? 2 : 1);
+    } else if (!isHtml && char === '`') {
+      const span = codeSpanAt(text, index);
+      end = span.end ?? index + span.ticks.length;
+    } else if (char === '<') {
+      if ((match = matchAt(COMMENT, text, index))) end = index + match[0].length;
+      else if (isHtml && text.startsWith('<!--', index)) break;
+      else if (!isHtml && (match = matchAt(AUTOLINK, text, index))) end = index + match[0].length;
+      else if ((match = matchAt(TAG, text, index))) {
+        end = index + match[0].length;
+        for (const raw of tagDestinations(match[0])) {
+          links.push({ destination: decodeDestination(raw, false), line, isAnchor: /^<a\s/i.test(match[0]) });
+        }
+      }
+    } else if (!isHtml && (char === '[' || (char === '!' && text[index + 1] === '['))) {
+      const isImage = char === '!';
+      const start = isImage ? index + 1 : index;
+      const link = linkAt(text, start, definitions);
+      // The text of an image is only a description, so nothing in it is a link.
+      const inner = link && !isImage ? linksIn(link.content, line, false, definitions) : [];
+      // A link cannot hold another link: the inner one wins.
+      if (link && !inner.some(({ isAnchor }) => isAnchor)) {
+        const { destination, line: definedAt } = link.definition ?? link;
+        links.push(
+          { destination: decodeDestination(destination, true), line: definedAt ?? line, isAnchor: !isImage },
+          ...inner,
+        );
+        end = link.end;
+      }
+    }
+    line += text.slice(index, end).split('\n').length - 1;
+    index = end;
+  }
+  return links;
 }

@@ -1,7 +1,7 @@
 // The anchors that GitHub gives to a Markdown document.
 
 import { parseBlocks } from './blocks.js';
-import { htmlTags, plainText } from './inline.js';
+import { attributes, htmlTags, plainText } from './inline.js';
 
 const RAW_HEADING = /<h([1-6])(?:\s[^>]*)?>([\s\S]*?)<\/h\1\s*>/gi;
 const NOT_IN_ANCHOR = /[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}\- ]/gu;
@@ -42,12 +42,8 @@ export function collectAnchors(markdown) {
     }
     for (const tag of htmlTags(block)) {
       const isAnchor = /^<a\s/i.test(tag);
-      for (const [, name, double, single, bare] of tag.matchAll(
-        /\s([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g,
-      )) {
-        const value = double ?? single ?? bare;
-        const attribute = name.toLowerCase();
-        if (value && (attribute === 'id' || (attribute === 'name' && isAnchor))) anchors.add(value.toLowerCase());
+      for (const { name, value } of attributes(tag)) {
+        if (value && (name === 'id' || (name === 'name' && isAnchor))) anchors.add(value.toLowerCase());
       }
     }
   }
